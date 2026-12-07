@@ -19,7 +19,7 @@ if (file_exists('includes/config.php')) {
 }
 
 try {
-	$db = new \PDO("mysql:host=$sql_server;port=$port;dbname=$mydb;charset=utf8", $sql_user, $sql_pass, array(
+	$db = new \PDO("mysql:host=$sql_server;port=$port;dbname=$mydb;charset=utf8mb4", $sql_user, $sql_pass, array(
 		\PDO::ATTR_ERRMODE          => \PDO::ERRMODE_EXCEPTION,
 		\PDO::ATTR_EMULATE_PREPARES => false,
 	));

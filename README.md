@@ -57,9 +57,7 @@ Once Ascender is sending its log stream with Ledger's token, Ledger records two 
 
 ### Facts
 
-Fact data is collected from any module that writes to `ansible_facts`. That covers the `setup` module used by `gather_facts`, modules that register facts automatically such as several of the Windows modules, and `set_fact`.
-
-`set_fact` is deliberately allowed, so you can build custom facts in a playbook and report on them. A whitelist for restricting which modules contribute facts is planned.
+Fact data is collected from modules that write to `ansible_facts` and are enabled under **Settings → General → Allowed Fact Modules**. `gather_facts` is enabled by default and also accepts its `setup` module events; short and fully qualified module names are treated alike. Enable modules such as `set_fact` if you want playbooks to contribute custom facts.
 
 ### Changes
 

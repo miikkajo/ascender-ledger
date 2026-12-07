@@ -54,10 +54,14 @@ if (isset($d['logger_name'])) {
 		case 'ascender.analytics.job_events':
 		case 'awx.analytics.job_events':
 			// JOB EVENT DATA
-			if (isset($d['event_data']['res']['ansible_facts']) && is_array($d['event_data']['res']['ansible_facts'])) {
+			$fact_results = parse_fact_results((isset($d['event_data']['res']) ? $d['event_data']['res'] : array()));
+			if (count($fact_results)) {
 				if (isset($d['host_name']) && is_string($d['host_name']) && strtolower($d['host_name']) != 'localhost') {
-					$f = $d['event_data']['res']['ansible_facts'];
 					$t = strtolower((string) (isset($d['event_data']['task_action']) ? $d['event_data']['task_action'] : ''));
+					$f = array();
+					foreach ($fact_results as $fact_result) {
+						$f = array_replace_recursive($f, $fact_result);
+					}
 					$fs = parse_facts($f);
 					if (count($fs)) {
 						$h = check_host($d['host_name']);
@@ -72,7 +76,7 @@ if (isset($d['logger_name'])) {
 								}
 							} else {
 								$allowed_modules = explode(',', (string) read_setting('allowed_modules', 'gather_facts'));
-								if (in_array($t, $allowed_modules)) {
+								if (parse_fact_module_allowed($t, $allowed_modules)) {
 									parse_store_facts($h, $fs, $t, $time);
 								}
 							}
@@ -120,19 +124,23 @@ if (isset($d['logger_name'])) {
 				if ($h) {
 					$role = (isset($d['role']) ? ($d['role'] != '/runner/project' ? $d['role'] : '') : '');
 					$res = Yaml::dumper(isset($d['event_data']['res']) ? $d['event_data']['res'] : array());
-					db_execute_prepare('INSERT INTO `changes` (`server`, `host`, `time`, `job`, `playbook`, `play`, `role`, `task`, `task_action`, `res`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-						array(
-							substr($server['key'], 0, 128),
-							$h,
-							$time,
-							intval($d['job']),
-							substr(sql_clean_playbook(parse_str_field($d, 'playbook')), 0, 256),
-							substr(sql_clean_play(parse_str_field($d, 'play')), 0, 256),
-							substr(sql_clean_playbook($role), 0, 64),
-							substr(sql_clean_play(parse_str_field($d, 'task')), 0, 256),
-							substr(sql_clean_play($d['event_data']['task_action']), 0, 64),
-							truncate_bytes($res, 65535),
-						));
+					try {
+						db_execute_prepare('INSERT INTO `changes` (`server`, `host`, `time`, `job`, `playbook`, `play`, `role`, `task`, `task_action`, `res`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+							array(
+								substr($server['key'], 0, 128),
+								$h,
+								$time,
+								intval($d['job']),
+								substr(sql_clean_playbook(parse_str_field($d, 'playbook')), 0, 256),
+								substr(sql_clean_play(parse_str_field($d, 'play')), 0, 256),
+								substr(sql_clean_playbook($role), 0, 64),
+								substr(sql_clean_play(parse_str_field($d, 'task')), 0, 256),
+								substr(sql_clean_play($d['event_data']['task_action']), 0, 64),
+								truncate_bytes($res, 65535),
+							));
+					} catch (PDOException $e) {
+						error_log('Ledger parser: could not store change: ' . $e->getMessage());
+					}
 				}
 			}
 			break;
@@ -422,6 +430,53 @@ function parse_services($h, $services) {
 		db_rollback();
 		error_log('Ledger parser: could not store services: ' . $e->getMessage());
 	}
+}
+
+/*
+	Fact payloads normally live directly in a result, but looped and wrapped tasks may put
+	them in result entries instead.  Return every payload without assuming a single shape.
+*/
+function parse_fact_results($result) {
+	$facts = array();
+	if (!is_array($result)) {
+		return $facts;
+	}
+	if (isset($result['ansible_facts']) && is_array($result['ansible_facts'])) {
+		$facts[] = $result['ansible_facts'];
+	}
+	if (isset($result['results']) && is_array($result['results'])) {
+		foreach ($result['results'] as $entry) {
+			$facts = array_merge($facts, parse_fact_results($entry));
+		}
+	}
+	return $facts;
+}
+
+/*
+	Whether a task action is allowed to contribute facts.  Ansible reports gather_facts with
+	either that action or setup, and collections may provide the same module as an FQCN.
+*/
+function parse_fact_module_allowed($action, $allowed_modules) {
+	$action = strtolower(trim((string) $action));
+	$action_name = substr(strrchr('.' . $action, '.'), 1);
+
+	foreach ($allowed_modules as $allowed) {
+		$allowed = strtolower(trim((string) $allowed));
+		if ($allowed == '') {
+			continue;
+		}
+		$allowed_name = substr(strrchr('.' . $allowed, '.'), 1);
+		if ($action == $allowed || $action_name == $allowed_name) {
+			return true;
+		}
+		if ($allowed == 'gather_facts' && $action_name == 'setup') {
+			return true;
+		}
+		if ($allowed_name == 'setup' && $action == 'gather_facts') {
+			return true;
+		}
+	}
+	return false;
 }
 
 /*

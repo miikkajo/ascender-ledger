@@ -134,7 +134,7 @@ foreach ($set as $s) {
 $settings['smtp_password_saved'] = ($settings['smtp_password'] != '');
 unset($settings['smtp_password']);
 
-$default_modules = array('gather_facts');
+$default_modules = array('gather_facts', 'setup', 'set_fact');
 $saved = isset($_GET['saved']);
 
 if (isset($_GET['action']) && $_GET['action'] == 'general') {

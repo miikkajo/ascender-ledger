@@ -1,6 +1,6 @@
 <?php
 
-$new_db_version = 23;
+$new_db_version = 24;
 
 $db_version = read_setting('db_version', 1);
 
@@ -163,6 +163,16 @@ if ($new_db_version != $db_version && $db_upgrade_locked && intval($db_version) 
 		$db_version = 23;
 	} catch (Exception $e) {
 		error_log('Ledger: database upgrade to version 23 failed, and will be retried: ' . $e->getMessage());
+	}
+}
+
+if ($new_db_version != $db_version && $db_upgrade_locked && intval($db_version) == 23) {
+	try {
+		db_upgrade_24();
+		db_execute_prepare("UPDATE `settings` SET `value` = ? WHERE `setting` = 'db_version'", array(24));
+		$db_version = 24;
+	} catch (Exception $e) {
+		error_log('Ledger: database upgrade to version 24 failed, and will be retried: ' . $e->getMessage());
 	}
 }
 
@@ -465,4 +475,21 @@ function db_upgrade_23() {
 		PRIMARY KEY (`id`),
 		UNIQUE KEY `user_page_name` (`user`, `page`, `name`)
 		) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+/*
+	Version 24
+	- Ansible output commonly contains Unicode (box drawing in diffs and stdout).  The original
+	  latin1 schemas reject UTF-8 values and can abort processing of an otherwise valid event.
+*/
+function db_upgrade_24() {
+	db_execute("ALTER TABLE `changes` MODIFY `res` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+	db_execute("ALTER TABLE `facts` MODIFY `data` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL");
+	db_execute("ALTER TABLE `jobs` MODIFY `limit` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL");
+	db_execute("ALTER TABLE `mail_queue` MODIFY `message` MEDIUMTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+	db_execute("ALTER TABLE `reports` MODIFY `filters` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+	db_execute("ALTER TABLE `reports` MODIFY `options` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL");
+	db_execute("ALTER TABLE `reports_schedules` MODIFY `emails` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
+	db_execute("ALTER TABLE `sessions` MODIFY `data` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL");
+	db_execute("ALTER TABLE `settings` MODIFY `value` TEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL");
 }
