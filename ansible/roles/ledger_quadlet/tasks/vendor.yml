@@ -1,0 +1,55 @@
+---
+# The ledger-vendor volume is seeded from the image only when it is created,
+# so a changed composer.lock would keep running the old dependencies. Remove
+# the volume when the lock file differs from the one it was last seeded for;
+# the restart rebuilds the images and seeds a new volume from them.
+- name: Inspect the Composer lock file
+  ansible.builtin.stat:
+    path: "{{ ledger_repo_dir }}/src/composer.lock"
+    checksum_algorithm: sha256
+  register: ledger_composer_lock
+
+- name: Check the Composer lock file the vendor volume was seeded for
+  ansible.builtin.slurp:
+    src: "{{ ledger_vendor_record }}"
+  register: ledger_vendor_seeded
+  failed_when: false
+
+- name: Check whether the vendor volume exists
+  ansible.builtin.command:
+    argv: [podman, volume, exists, ledger-vendor]
+  register: ledger_vendor_volume
+  changed_when: false
+  failed_when: ledger_vendor_volume.rc not in [0, 1]
+
+- name: Recreate the vendor volume for the new dependencies
+  when:
+    - ledger_composer_lock.stat.checksum is defined
+    - ledger_vendor_volume.rc == 0
+    - (ledger_vendor_seeded.content | default('') | b64decode | trim) != ledger_composer_lock.stat.checksum
+  block:
+    - name: Stop the services that mount the vendor volume
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: "{{ ledger_systemd_scope }}"
+        state: stopped
+      loop: [ledger-web.service, ledger-parser.service]
+
+    - name: Remove the vendor volume
+      ansible.builtin.command:
+        argv: [podman, volume, rm, ledger-vendor]
+      changed_when: true
+
+    # The volume unit stays active after it first runs, so restart it to
+    # create the volume again.
+    - name: Create an empty vendor volume
+      ansible.builtin.systemd_service:
+        name: ledger-vendor-volume.service
+        scope: "{{ ledger_systemd_scope }}"
+        state: restarted
+
+    - name: Mark Ledger services for restart after recreating the vendor volume
+      ansible.builtin.copy:
+        content: ''
+        dest: "{{ ledger_restart_marker }}"
+        mode: '0600'

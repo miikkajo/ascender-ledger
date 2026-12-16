@@ -92,6 +92,9 @@
 - name: Apply the configuration and ensure the Ledger services are running
   when: ledger_start | bool and not ansible_check_mode
   block:
+    - name: Refresh the Composer dependencies when the lock file changed
+      ansible.builtin.include_tasks: vendor.yml
+
     - name: Check for a pending restart
       ansible.builtin.stat:
         path: "{{ ledger_restart_marker }}"
@@ -109,3 +112,10 @@
         path: "{{ ledger_restart_marker }}"
         state: absent
       when: ledger_pending_restart.stat.exists
+
+    - name: Record the Composer lock file the vendor volume was seeded for
+      ansible.builtin.copy:
+        content: "{{ ledger_composer_lock.stat.checksum }}\n"
+        dest: "{{ ledger_vendor_record }}"
+        mode: '0600'
+      when: ledger_composer_lock.stat.checksum is defined

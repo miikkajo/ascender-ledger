@@ -1,6 +1,7 @@
 ---
 ledger_systemd_scope: user
 ledger_restart_marker: "{{ ledger_state_dir }}/restart-required"
+ledger_vendor_record: "{{ ledger_state_dir }}/vendor-composer-lock"
 ledger_unit_dir: "{{ ledger_quadlet_dir }}/ascender-ledger"
 ledger_units:
   - ledger.network

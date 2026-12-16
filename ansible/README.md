@@ -102,7 +102,9 @@ The playbook:
 6. Checks that the published ports are free and not below
    `net.ipv4.ip_unprivileged_port_start` (usually 1024). Ports of a Ledger
    service that is already running are not checked.
-7. Reloads systemd and starts the services, restarting them only when
+7. Recreates the `ledger-vendor` volume when `src/composer.lock` changed, so
+   dependency updates take effect.
+8. Reloads systemd and starts the services, restarting them only when
    something they use changed.
 
 Bind-mounted `src/` files are made readable to the unprivileged container
@@ -216,18 +218,22 @@ that `vendor/autoload.php` loads come from the `ledger-vendor` volume. The image
 runs `composer install` at build time, and the volume is seeded from that image
 the first time a container starts.
 
-If `src/composer.json` or `src/composer.lock` changes, deploy the new revision
-with `ledger_start=false`, then recreate the volume as the Ledger account so it
-picks up the new dependency set:
+The volume is not updated when it already exists, so the playbook records the
+`src/composer.lock` it was seeded for. When a deployment brings a different
+lock file, the playbook stops `ledger-web` and `ledger-parser`, removes the
+volume, and restarts the stack, which rebuilds the images and seeds a new
+volume from them. The first run after upgrading from an earlier version
+refreshes the volume once, because no record exists yet. Runs with
+`ledger_start=false` leave the volume alone and refresh it on the next run that
+starts the services.
+
+To refresh it by hand, as the Ledger account:
 
 ```bash
 systemctl --user stop ledger-web.service ledger-parser.service
 podman volume rm ledger-vendor
-systemctl --user restart ledger-web.service ledger-parser.service
+systemctl --user restart ledger-vendor-volume.service ledger-web.service ledger-parser.service
 ```
-
-If the volume already contains files, Podman does not overwrite them, which is
-why the volume has to be removed rather than just restarted.
 
 ## Firewall
 
