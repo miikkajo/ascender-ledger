@@ -1,0 +1,62 @@
+---
+- name: Create the Ledger deployment directory
+  ansible.builtin.file:
+    path: "{{ ledger_repo_dir }}"
+    state: directory
+    mode: '0755'
+
+- name: Package and transfer the Ledger application
+  block:
+    - name: Allocate a private archive file on the controller
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .tar
+      delegate_to: localhost
+      become: false
+      register: ledger_source_archive
+      changed_when: false
+
+    - name: Archive the selected Ledger revision on the controller
+      ansible.builtin.command:
+        argv:
+          - git
+          - -c
+          - tar.umask=0022
+          - archive
+          - --format=tar
+          - "--output={{ ledger_source_archive.path }}"
+          - "{{ ledger_source_ref }}"
+          - --
+          - dockerfiles
+          - files
+          - scripts
+          - src
+        chdir: "{{ playbook_dir | dirname }}"
+        expand_argument_vars: false
+      delegate_to: localhost
+      become: false
+      changed_when: false
+
+    - name: Transfer and extract Ledger on the managed host
+      ansible.builtin.unarchive:
+        src: "{{ ledger_source_archive.path }}"
+        dest: "{{ ledger_repo_dir }}"
+        # Preserve the archive's source modes even when the install account uses umask 077.
+        extra_opts: [--same-permissions]
+      notify: Mark Ledger services for restart
+
+    # Earlier versions shipped the Quadlet units in quadlet/; they are now
+    # rendered from the playbook's templates.
+    - name: Remove the unit directory copied by earlier versions
+      ansible.builtin.file:
+        path: "{{ ledger_repo_dir }}/quadlet"
+        state: absent
+  always:
+    - name: Remove the temporary controller archive
+      ansible.builtin.file:
+        path: "{{ ledger_source_archive.path }}"
+        state: absent
+      delegate_to: localhost
+      become: false
+      when: ledger_source_archive.path is defined
+      changed_when: false

@@ -3,4 +3,4 @@ src/*.txt
 src/myadmin*
 src/vendor/*
 certs/
-quadlet/*.container.d/
+ansible/inventory

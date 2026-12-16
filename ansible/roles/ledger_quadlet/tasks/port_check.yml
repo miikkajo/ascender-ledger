@@ -1,0 +1,76 @@
+---
+- name: Check which Ledger services are running
+  ansible.builtin.command:
+    argv: [systemctl, --user, is-active, ledger-web.service, ledger-parser.service]
+  register: ledger_active_services
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+# A running Ledger service holds its own ports, so only check the ports of
+# services that are not running.
+- name: Select the ports to check
+  ansible.builtin.set_fact:
+    ledger_port_checks:
+      - name: ledger_http_port
+        port: "{{ ledger_http_port }}"
+        address: "{{ ledger_http_bind | regex_replace('^\\[(.*)\\]$', '\\1') or '0.0.0.0' }}"
+        check: "{{ ledger_active_services.stdout_lines[0] | default('') != 'active' }}"
+      - name: ledger_https_port
+        port: "{{ ledger_https_port }}"
+        address: 0.0.0.0
+        check: "{{ ledger_active_services.stdout_lines[0] | default('') != 'active' }}"
+      - name: ledger_ingest_port
+        port: "{{ ledger_ingest_port }}"
+        address: 0.0.0.0
+        check: "{{ ledger_active_services.stdout_lines[1] | default('') != 'active' }}"
+
+- name: Try to bind the published ports
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_facts.python.executable | default('python3') }}"
+      - -c
+      - |
+        import errno, socket, sys
+        address, port = sys.argv[1], int(sys.argv[2])
+        family = socket.AF_INET6 if ":" in address else socket.AF_INET
+        sock = socket.socket(family, socket.SOCK_STREAM)
+        try:
+            sock.bind((address, port))
+        except PermissionError:
+            print("privileged")
+        except OSError as exc:
+            print("in-use" if exc.errno == errno.EADDRINUSE else "unavailable: %s" % exc)
+        else:
+            print("free")
+        finally:
+            sock.close()
+      - "{{ item.address }}"
+      - "{{ item.port | int }}"
+  loop: "{{ ledger_port_checks | selectattr('check') }}"
+  loop_control:
+    label: "{{ item.name }} ({{ item.port }})"
+  register: ledger_port_results
+  changed_when: false
+  check_mode: false
+
+- name: Report ports that cannot be published
+  ansible.builtin.assert:
+    that: ledger_port_problems | length == 0
+    fail_msg: "{{ ledger_port_problems | join(' ') }}"
+    quiet: true
+  vars:
+    ledger_port_problems: >-
+      {%- set problems = [] -%}
+      {%- for result in ledger_port_results.results | default([]) -%}
+      {%-   set name = result.item.name ~ '=' ~ result.item.port -%}
+      {%-   if result.stdout == 'privileged' -%}
+      {%-     set _ = problems.append(name ~ ' is below net.ipv4.ip_unprivileged_port_start, so rootless Podman cannot publish it;'
+                                      ~ ' use a port at or above that limit (usually 1024).') -%}
+      {%-   elif result.stdout == 'in-use' -%}
+      {%-     set _ = problems.append(name ~ ' is already in use on ' ~ inventory_hostname ~ ', for example by Ascender; choose a different port.') -%}
+      {%-   elif result.stdout != 'free' -%}
+      {%-     set _ = problems.append(name ~ ' cannot be bound on ' ~ inventory_hostname ~ ' (' ~ result.item.address ~ '): ' ~ result.stdout ~ '.') -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ problems }}

@@ -1,0 +1,2 @@
+[ledger]
+ledger.example.com ansible_user=ledger

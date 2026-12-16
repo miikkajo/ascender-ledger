@@ -1,7 +1,8 @@
+# {{ ansible_managed }}
 [Unit]
 Description=Build the Ascender Ledger parser image
 
 [Build]
-File=../dockerfiles/parser-dockerfile
-SetWorkingDirectory=..
+File={{ ledger_repo_dir }}/dockerfiles/parser-dockerfile
+SetWorkingDirectory={{ ledger_repo_dir }}
 ImageTag=localhost/ascender-ledger/ledger-parser:latest

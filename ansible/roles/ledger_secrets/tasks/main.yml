@@ -1,0 +1,55 @@
+---
+- name: Inspect the secret input files before deploying any of them
+  ansible.builtin.stat:
+    path: "{{ (ledger_controller_secrets_dir if ledger_copy_source | bool else ledger_repo_dir ~ '/secrets') ~ '/' ~ item.file }}"
+    checksum_algorithm: sha256
+    follow: true
+  delegate_to: "{{ 'localhost' if ledger_copy_source | bool else inventory_hostname }}"
+  loop: "{{ ledger_secret_files }}"
+  loop_control:
+    label: "{{ item.file }}"
+  register: ledger_secret_inputs
+  no_log: true
+
+- name: Refuse missing, empty or published default secrets
+  ansible.builtin.assert:
+    that: ledger_secret_rejected | length == 0
+    fail_msg: >-
+      These secret files are missing, empty, or still have the values published
+      in the repository: {{ ledger_secret_rejected | join(', ') }}. Set unique
+      values before deploying, for example:
+      openssl rand -base64 32 | tr -d '\n' > secrets/firstkey.txt.
+      An existing deployment that already runs with the published values can set
+      ledger_allow_default_secrets=true; changing firstkey or secondkey there
+      makes stored passwords and encrypted settings unreadable.
+    quiet: true
+  vars:
+    ledger_secret_rejected: >-
+      {%- set rejected = [] -%}
+      {%- for result in ledger_secret_inputs.results -%}
+      {%-   if result.stat.checksum is not defined or result.stat.size == 0
+              or (not ledger_allow_default_secrets | bool
+                  and result.stat.checksum in ledger_default_secret_checksums) -%}
+      {%-     set _ = rejected.append(result.item.file) -%}
+      {%-   endif -%}
+      {%- endfor -%}
+      {{ rejected }}
+
+- name: Create the private directory for secret input files
+  ansible.builtin.file:
+    path: "{{ ledger_repo_dir }}/secrets"
+    state: directory
+    mode: '0700'
+
+- name: Create private state directory for Podman secret checksums
+  ansible.builtin.file:
+    path: "{{ ledger_secret_state_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Install Ledger Podman secrets
+  ansible.builtin.include_tasks: secret.yml
+  loop: "{{ ledger_secret_files }}"
+  loop_control:
+    loop_var: ledger_secret
+    label: "{{ ledger_secret.name }}"

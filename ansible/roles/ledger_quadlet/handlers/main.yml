@@ -1,0 +1,7 @@
+---
+- name: Mark Ledger services for restart
+  ansible.builtin.copy:
+    content: ''
+    dest: "{{ ledger_restart_marker }}"
+    mode: '0600'
+  when: not ansible_check_mode

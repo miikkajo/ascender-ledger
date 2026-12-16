@@ -22,35 +22,26 @@ docker compose up --build
 `gen-certs.sh` creates the self-signed certificate used by the web and ingest
 listeners. Pass `--cert` and `--key` to use an existing certificate instead.
 
-Alternatively, run the same stack under Podman Quadlet:
+Alternatively, run the same stack rootless under Podman Quadlet with the
+Ansible playbook, as the account that owns the checkout (see
+[`ansible/README.md`](./ansible/README.md); set unique values in `secrets/`
+first):
 
 ```bash
-sudo ./quadlet/install.sh
+ansible-playbook -i 'ledger,' -c local ansible/install.yml
 ```
 
-The installer links the units into `/etc/containers/systemd`, creates the
-Podman secrets, generates the certificate, and starts the services. If ports
-80 and 443 are already in use, pass `--http-port` and `--https-port`, for
-example:
+The units bind mount `src/` from the checkout, so restarting the affected
+service picks up source changes:
 
 ```bash
-sudo ./quadlet/install.sh --http-port 8080 --https-port 8443
-```
-
-For a rootless install, run the installer as your normal user without `sudo`;
-it defaults to ports 8080 and 8443 and manages the stack with
-`systemctl --user`.
-
-Source changes under `src/` are bind mounted, so restarting the affected
-service picks them up:
-
-```bash
-sudo systemctl restart ledger-web.service
+systemctl --user restart ledger-web.service
 ```
 
 The web tier is PHP served by nginx, the parser ingests the Ascender log
 stream, and the database is MySQL. Container configuration lives in
-[`files/`](./files), the Quadlet units live in [`quadlet/`](./quadlet), and
+[`files/`](./files), the Quadlet units are templates in
+[`ansible/roles/ledger_quadlet/templates/`](./ansible/roles/ledger_quadlet/templates), and
 credentials are passed as secrets (Docker or Podman).
 
 ## Running tests

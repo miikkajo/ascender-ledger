@@ -1,0 +1,8 @@
+# {{ ansible_managed }}
+[Unit]
+Description=Build the Ascender Ledger web image
+
+[Build]
+File={{ ledger_repo_dir }}/dockerfiles/web-dockerfile
+SetWorkingDirectory={{ ledger_repo_dir }}
+ImageTag=localhost/ascender-ledger/ledger-web:latest

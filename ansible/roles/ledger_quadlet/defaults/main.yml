@@ -1,0 +1,8 @@
+---
+ledger_http_port: 8080
+ledger_https_port: 8443
+ledger_ingest_port: 5000
+ledger_http_bind: 127.0.0.1
+ledger_start: true
+ledger_quadlet_dir: >-
+  {{ ansible_facts.env.XDG_CONFIG_HOME | default(ansible_facts.user_dir ~ '/.config', true) }}/containers/systemd

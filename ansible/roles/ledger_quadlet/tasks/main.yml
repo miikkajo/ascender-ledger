@@ -1,0 +1,111 @@
+---
+- name: Validate the published ports, HTTP bind address and deployment path
+  ansible.builtin.assert:
+    that:
+      - item.value | string is match('^[0-9]+$')
+      - item.value | int >= 1 and item.value | int <= 65535
+      - ledger_http_bind is not search('\s')
+      - ledger_repo_dir is not search('\s')
+    fail_msg: >-
+      Set {{ item.name }} to a port between 1 and 65535, and ledger_http_bind and
+      ledger_repo_dir to values without whitespace.
+  loop:
+    - {name: ledger_http_port, value: "{{ ledger_http_port }}"}
+    - {name: ledger_https_port, value: "{{ ledger_https_port }}"}
+    - {name: ledger_ingest_port, value: "{{ ledger_ingest_port }}"}
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Inspect the Ledger Quadlet unit directory
+  ansible.builtin.stat:
+    path: "{{ ledger_unit_dir }}"
+    follow: false
+  register: ledger_unit_path
+
+# Earlier installs linked the checkout's quadlet/ directory here.
+- name: Remove the link left by an earlier install
+  ansible.builtin.file:
+    path: "{{ ledger_unit_dir }}"
+    state: absent
+  when: ledger_unit_path.stat.islnk | default(false)
+  notify: Mark Ledger services for restart
+
+- name: Refuse to manage an unexpected file in place of the unit directory
+  ansible.builtin.assert:
+    that: not ledger_unit_path.stat.exists or ledger_unit_path.stat.isdir or ledger_unit_path.stat.islnk
+    fail_msg: "{{ ledger_unit_dir }} exists and is not a directory."
+
+- name: Create the Ledger Quadlet unit directory
+  ansible.builtin.file:
+    path: "{{ ledger_unit_dir }}"
+    state: directory
+    mode: '0755'
+  register: ledger_unit_directory
+
+- name: Install the Ledger Quadlet units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ ledger_unit_dir }}/{{ item }}"
+    mode: '0644'
+  loop: "{{ ledger_units }}"
+  when: not (ansible_check_mode and ledger_unit_directory.changed)
+  notify: Mark Ledger services for restart
+
+- name: Remove Quadlet files that are no longer part of Ledger
+  ansible.builtin.find:
+    paths: "{{ ledger_unit_dir }}"
+    file_type: any
+    excludes: "{{ ledger_units }}"
+    hidden: true
+  register: ledger_stale_units
+  when: not (ansible_check_mode and ledger_unit_directory.changed)
+
+- name: Delete stale Quadlet files
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ ledger_stale_units.files | default([]) }}"
+  loop_control:
+    label: "{{ item.path }}"
+  notify: Mark Ledger services for restart
+
+- name: Make the bind-mounted source readable by the nginx and PHP workers
+  ansible.builtin.command:
+    argv: [chmod, -Rc, 'a+rX', "{{ ledger_repo_dir }}/src"]
+    expand_argument_vars: false
+  register: ledger_source_permissions
+  changed_when: ledger_source_permissions.stdout != ''
+
+- name: Reload systemd to generate the Ledger services
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+    scope: "{{ ledger_systemd_scope }}"
+  when: not ansible_check_mode
+
+- name: Record pending restarts before starting services
+  ansible.builtin.meta: flush_handlers
+
+- name: Check that the published ports can be used
+  ansible.builtin.include_tasks: port_check.yml
+  when: ledger_start | bool
+
+- name: Apply the configuration and ensure the Ledger services are running
+  when: ledger_start | bool and not ansible_check_mode
+  block:
+    - name: Check for a pending restart
+      ansible.builtin.stat:
+        path: "{{ ledger_restart_marker }}"
+      register: ledger_pending_restart
+
+    - name: Start or restart the Ledger services
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: "{{ ledger_systemd_scope }}"
+        state: "{{ 'restarted' if ledger_pending_restart.stat.exists else 'started' }}"
+      loop: "{{ ledger_services }}"
+
+    - name: Clear the pending restart after all services are running
+      ansible.builtin.file:
+        path: "{{ ledger_restart_marker }}"
+        state: absent
+      when: ledger_pending_restart.stat.exists

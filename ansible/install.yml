@@ -1,0 +1,15 @@
+---
+- name: Install Ascender Ledger with Podman Quadlet
+  hosts: ledger
+  become: false
+  environment: "{{ ledger_runtime_environment | default({}) }}"
+  force_handlers: true
+  roles:
+    - ledger_host
+    - ledger_source
+    - role: ledger_tls
+      when: not (ledger_copy_source | bool and ansible_check_mode)
+    - role: ledger_secrets
+      when: not (ledger_copy_source | bool and ansible_check_mode)
+    - role: ledger_quadlet
+      when: not (ledger_copy_source | bool and ansible_check_mode)

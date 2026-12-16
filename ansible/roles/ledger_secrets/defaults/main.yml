@@ -1,0 +1,6 @@
+---
+ledger_controller_secrets_dir: "{{ playbook_dir | dirname }}/secrets"
+# Allow the secret files published in the repository.  Only for an existing
+# deployment that already runs with them: changing firstkey or secondkey makes
+# stored passwords and encrypted settings unreadable.
+ledger_allow_default_secrets: false

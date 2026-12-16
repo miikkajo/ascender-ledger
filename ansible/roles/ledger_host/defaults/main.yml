@@ -1,0 +1,10 @@
+---
+# Ledger runs rootless only; setting this to false is rejected.
+ledger_rootless: true
+ledger_copy_source: "{{ ansible_connection | default('ssh') != 'local' }}"
+ledger_repo_dir: >-
+  {{ (ansible_facts.user_dir ~ '/app/ascender-ledger')
+     if ledger_copy_source | bool or ansible_connection | default('ssh') != 'local'
+     else playbook_dir | dirname }}
+ledger_state_dir: >-
+  {{ ansible_facts.env.XDG_STATE_HOME | default(ansible_facts.user_dir ~ '/.local/state', true) }}/ascender-ledger

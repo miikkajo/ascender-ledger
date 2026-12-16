@@ -1,0 +1,92 @@
+---
+- name: Check the Ansible version
+  ansible.builtin.assert:
+    that: ansible_version.full is version('2.16', '>=')
+    fail_msg: "ansible-core 2.16 or newer is required; this is {{ ansible_version.full }}."
+    quiet: true
+
+- name: Refuse rootful installs
+  ansible.builtin.assert:
+    that:
+      - ledger_rootless | bool
+      - ansible_facts.user_uid != 0
+    fail_msg: >-
+      Ledger runs rootless only. Connect as the unprivileged account that runs
+      Ledger (for example ansible_user=ledger) without become, and do not set
+      ledger_rootless=false.
+
+- name: Validate the checkout path
+  ansible.builtin.assert:
+    that:
+      - ledger_repo_dir is match('^/')
+    fail_msg: Set ledger_repo_dir to an absolute path on the managed host.
+
+- name: Check for a previous rootful install
+  ansible.builtin.stat:
+    path: /etc/containers/systemd/ascender-ledger
+    follow: false
+  register: ledger_legacy_unit_link
+
+- name: Refuse to install next to a rootful install
+  ansible.builtin.assert:
+    that: not ledger_legacy_unit_link.stat.exists
+    fail_msg: >-
+      A rootful Ledger install exists at /etc/containers/systemd/ascender-ledger.
+      Rootful installs are no longer supported. Back up the database, then run
+      as root: systemctl stop ledger-web.service ledger-parser.service
+      ledger-db.service; rm /etc/containers/systemd/ascender-ledger;
+      systemctl daemon-reload. See 'Migrating from a rootful install' in
+      ansible/README.md.
+
+- name: Verify Podman is installed
+  ansible.builtin.command: podman --version
+  changed_when: false
+  check_mode: false
+
+- name: Create private deployment state directory
+  ansible.builtin.file:
+    path: "{{ ledger_state_dir }}"
+    state: directory
+    mode: '0700'
+
+- name: Configure access to the rootless systemd manager
+  vars:
+    ledger_runtime_dir: "{{ ansible_facts.env.XDG_RUNTIME_DIR | default('/run/user/' ~ ansible_facts.user_uid, true) }}"
+  block:
+    - name: Set the rootless runtime environment
+      ansible.builtin.set_fact:
+        ledger_runtime_environment:
+          XDG_RUNTIME_DIR: "{{ ledger_runtime_dir }}"
+          DBUS_SESSION_BUS_ADDRESS: "{{ ansible_facts.env.DBUS_SESSION_BUS_ADDRESS | default('unix:path=' ~ ledger_runtime_dir ~ '/bus', true) }}"
+
+    - name: Check whether lingering is enabled
+      ansible.builtin.command:
+        argv: [loginctl, show-user, "{{ ansible_facts.user_id }}", --property=Linger, --value]
+      register: ledger_linger
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Try to enable lingering for the Ledger account
+      ansible.builtin.command:
+        argv: [loginctl, enable-linger, "{{ ansible_facts.user_id }}"]
+      register: ledger_linger_enable
+      changed_when: ledger_linger_enable.rc == 0
+      failed_when: false
+      when: ledger_linger.stdout != 'yes'
+
+    - name: Report when lingering could not be enabled
+      ansible.builtin.debug:
+        msg: "To keep Ledger running after logout, run sudo loginctl enable-linger {{ ansible_facts.user_id }}."
+      when: ledger_linger_enable.rc | default(0) != 0
+
+    # No module reports whether the user manager is reachable.
+    - name: Wait for the user systemd manager  # noqa: command-instead-of-module
+      ansible.builtin.command: systemctl --user show-environment
+      register: ledger_user_manager
+      until: ledger_user_manager.rc == 0
+      retries: 5
+      delay: 1
+      changed_when: false
+      check_mode: false
+      when: not ansible_check_mode

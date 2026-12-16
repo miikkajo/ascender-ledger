@@ -1,0 +1,36 @@
+---
+- name: Transfer Ledger from the controller to the managed host
+  ansible.builtin.include_tasks: transfer.yml
+  when: ledger_copy_source | bool and not ansible_check_mode
+
+- name: Inspect the Ledger source on the managed host
+  vars:
+    ledger_checkout_probe: "{{ ledger_repo_dir }}/dockerfiles/web-dockerfile"
+  when: not (ledger_copy_source | bool and ansible_check_mode)
+  block:
+    - name: Check for the Ledger image build files
+      ansible.builtin.stat:
+        path: "{{ ledger_checkout_probe }}"
+        get_checksum: false
+        get_mime: false
+      register: ledger_checkout_unit
+
+    - name: Verify the Ledger source is present
+      ansible.builtin.assert:
+        that:
+          - ledger_checkout_unit.stat.isreg | default(false)
+          - ledger_checkout_unit.stat.readable | default(false)
+        fail_msg: "The Ledger web image build file is missing or unreadable."
+  rescue:
+    - name: Explain how to resolve an inaccessible source directory
+      ansible.builtin.fail:
+        msg: >-
+          Cannot access {{ ledger_checkout_probe }} on {{ inventory_hostname }}
+          as {{ ansible_facts.user_id }}: {{ ansible_failed_result.msg }}
+          Set ledger_repo_dir to a directory on the managed host that this account
+          can traverse, read, and write.
+
+- name: Explain the scope of check mode when transferring source
+  ansible.builtin.debug:
+    msg: "Check mode skips the file transfer and deployment to {{ ledger_repo_dir }}."
+  when: ledger_copy_source | bool and ansible_check_mode

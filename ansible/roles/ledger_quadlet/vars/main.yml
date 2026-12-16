@@ -1,0 +1,23 @@
+---
+ledger_systemd_scope: user
+ledger_restart_marker: "{{ ledger_state_dir }}/restart-required"
+ledger_unit_dir: "{{ ledger_quadlet_dir }}/ascender-ledger"
+ledger_units:
+  - ledger.network
+  - ledger-db-data.volume
+  - ledger-vendor.volume
+  - ledger-db.build
+  - ledger-parser.build
+  - ledger-web.build
+  - ledger-db.container
+  - ledger-parser.container
+  - ledger-web.container
+ledger_services:
+  - ledger-db.service
+  - ledger-parser.service
+  - ledger-web.service
+# PublishPort takes [[ip]:hostPort]:containerPort, with IPv6 addresses in
+# brackets.  An empty ledger_http_bind publishes on every address.
+ledger_http_address: >-
+  {%- if ':' in ledger_http_bind and not ledger_http_bind.startswith('[') -%}
+  [{{ ledger_http_bind }}]:{%- elif ledger_http_bind -%} {{ ledger_http_bind }}:{%- endif -%}

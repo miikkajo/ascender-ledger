@@ -28,28 +28,17 @@ LEDGER_HTTP_PORT=8080 LEDGER_HTTPS_PORT=8443 docker compose up -d
 
 ### Podman Quadlet (alternative)
 
-The same stack can run under Podman Quadlet instead of Compose. To install it as root:
+The same stack can run rootless under Podman Quadlet instead of Compose, installed with the Ansible playbook in [`ansible/`](./ansible). It deploys locally or to a remote host as an unprivileged account with lingering enabled, refuses to run as root, and publishes HTTPS on port 8443 and HTTP on `127.0.0.1:8080` by default. Set unique values in `secrets/` first; the playbook refuses the published defaults.
 
 ```bash
-sudo ./quadlet/install.sh
-```
-
-The installer links the units in [`quadlet/`](./quadlet) into `/etc/containers/systemd`, creates the Podman secrets, starts the three services, and generates the certificate when needed. If Ascender or another service already uses ports 80 and 443, pass `--http-port` and `--https-port`:
-
-```bash
-sudo ./quadlet/install.sh --http-port 8080 --https-port 8443
-```
-
-To run rootless as a normal user, run the installer without `sudo` from a checkout owned by that user. It installs under `~/.config/containers/systemd`, manages the stack with `systemctl --user`, and defaults to ports 8080 and 8443:
-
-```bash
-./quadlet/install.sh
-sudo loginctl enable-linger "$USER"
+sudo loginctl enable-linger ledger
+cp ansible/inventory.example ansible/inventory   # then edit it
+ansible-playbook -i ansible/inventory ansible/install.yml
 ```
 
 The database is not published on the host; the web and parser containers reach it over the private `ledger` network.
 
-See [`quadlet/README.md`](./quadlet/README.md) for managing, updating, and removing the stack. Compose and Quadlet use the same container names and host ports, so run one or the other, not both at once.
+See [`ansible/README.md`](./ansible/README.md) for local installs, variables, managing, updating, and removing the stack. Compose and Quadlet use the same container names, so run one or the other, not both at once.
 
 ## Using Ledger
 
@@ -86,7 +75,7 @@ Ascender authenticates to Ledger with a token, so it keeps working when Ascender
 
 ## Configuration
 
-Container configuration lives in [`files/`](./files), and credentials are passed as secrets (Docker or Podman) rather than environment values. `secrets/admin_password.txt` seeds the initial admin account, and the MySQL password is read from `/run/secrets/db-ledger-password`. The Quadlet units are in [`quadlet/`](./quadlet).
+Container configuration lives in [`files/`](./files), and credentials are passed as secrets (Docker or Podman) rather than environment values. `secrets/admin_password.txt` seeds the initial admin account, and the MySQL password is read from `/run/secrets/db-ledger-password`. The Quadlet units are templates in [`ansible/roles/ledger_quadlet/templates/`](./ansible/roles/ledger_quadlet/templates).
 
 ## Included content
 

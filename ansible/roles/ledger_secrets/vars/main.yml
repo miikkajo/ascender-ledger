@@ -1,0 +1,14 @@
+---
+ledger_secret_state_dir: "{{ ledger_state_dir }}/secret-checksums"
+ledger_secret_files:
+  - {name: admin-password, file: admin_password.txt}
+  - {name: db-ledger-password, file: db_ledger_password.txt}
+  - {name: firstkey, file: firstkey.txt}
+  - {name: secondkey, file: secondkey.txt}
+# SHA-256 of the secret files published in the repository.  Every checkout has
+# them, so a deployment that still uses them has public credentials and keys.
+ledger_default_secret_checksums:
+  - bc1ecaca1f3a8da6c0a060e2d2b2ff8bde07252bd4ad50e86d7df642ad0af9ec  # admin_password.txt
+  - 1710a7a516e5606c2d957433bde16fd9d9395dd62ac66f8762eb5988070698ca  # db_ledger_password.txt
+  - b005de6fb0f2aa10a4a51034365e13ca0aabc2cd21c73c80bf4d796981c8b443  # firstkey.txt
+  - 3fa030626212613c65e89dd7364ab6bc51edb697716971b03db7192459ff617a  # secondkey.txt

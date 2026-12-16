@@ -1,0 +1,7 @@
+---
+profile: production
+skip_list:
+  # Every role shares the user-facing ledger_* variable namespace (for example
+  # ledger_repo_dir and ledger_http_port), so a per-role prefix would split one
+  # setting into several names.
+  - var-naming[no-role-prefix]
